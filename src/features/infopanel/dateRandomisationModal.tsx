@@ -12,7 +12,7 @@ import {
 } from "../engine/dateRandomisation";
 import { numToScientific } from "../engine/utils";
 import { addNotification } from "../notifications/notificationsSlice";
-import { selectCurrentData } from "../regression/regressionSlice";
+import { selectCurrentData, selectXMode } from "../regression/regressionSlice";
 import { selectSource, selectTipData } from "../tree/treeSlice";
 import { useDarkMode } from "../utils/darkmode";
 
@@ -136,6 +136,7 @@ export function DateRandomisationModal(props: DateRandomisationModalProps) {
   const sourceNwk = useAppSelector(selectSource);
   const tipData = useAppSelector(selectTipData) as TipData;
   const currentData = useAppSelector(selectCurrentData);
+  const xMode = useAppSelector(selectXMode);
   const observedSlope = currentData?.baseClock.slope ?? 0;
   const pValue = oneSidedEmpiricalPValue(observedSlope, slopes);
 
@@ -211,7 +212,8 @@ export function DateRandomisationModal(props: DateRandomisationModalProps) {
           tipData,
           mode,
           props.bfrMethod,
-          props.allowNegativeRates
+          props.allowNegativeRates,
+          xMode === "height" ? -1 : 1
         );
 
         if (runIdRef.current !== runId || cancelRequested.current) break;

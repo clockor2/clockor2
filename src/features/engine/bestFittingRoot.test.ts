@@ -1,4 +1,5 @@
 import { localRootR2, localRootRMS, rerootAndScale, spliceIntoChunks, sumProduct, bfrPropRMS } from './bestFittingRoot';
+import { linearRegression } from './core';
 import { Tree, readNewick, writeNewick } from 'phylojs';
 import { decimal_date } from './utils';
 import { readFileSync } from 'fs';
@@ -283,6 +284,79 @@ describe('localRootRSS()', () => {
     expect(primes.map(e => e.alpha).filter(e => isNaN(e)).length).toEqual(0)
 
   });
+})
+
+describe('Negative-rate rejection with tip ages (height mode)', () => {
+  // Same 4-tip tree as above. Read as forward dates, A:5 ... D:2 gives a
+  // negative rate. Read as ages (time before the most recent tip), the same
+  // numbers give a positive rate, so the raw regression slope is negative.
+  const nwk = '((A:1, B:2):3,(C:1, D:2):1);'
+  const values = { A: { date: 5 }, B: { date: 4 }, C: { date: 3 }, D: { date: 2 } }
+
+  test('RMS: ages with a positive rate are not rejected', () => {
+    let est: any = localRootRMS(readNewick(nwk), values, false, -1);
+    expect(Number.isFinite(est.value)).toBe(true);
+  });
+
+  test('RMS: ages with a negative rate are rejected', () => {
+    let ages = { A: { date: 2 }, B: { date: 3 }, C: { date: 4 }, D: { date: 5 } }
+    let est: any = localRootRMS(readNewick(nwk), ages, false, -1);
+    expect(est.value).toBe(Infinity);
+  });
+})
+
+describe('Best fitting root with allowNegativeRates=false: forward dates vs tip ages', () => {
+  // 10-tip tree whose tip labels end in _<age> (age before the most recent tip)
+  const nwk = '((t10_4.3:0.1613769601,(t8_4:0.3632476456,(t2_2:0.9190320012,t5_3:0.3348611193):0.7935472908):0.07801643456):0.2010634574,((((t3_0.1:0.4791286455,t9_0:0.558872781):0.8420338,t4_0:0.990029423):0.9434802374,(t7_1:0.2047249076,t1_1:0.2362059371):0.8528009509):0.8942767971,t6_3:0.6737324307):0.9487310171);'
+  const tipNames = readNewick(nwk).getTipLabels()
+  const ages = tipNames.map(e => parseFloat(extractPartOfTipName(e, "_", "-1")))
+  const maxAge = Math.max(...ages)
+  const ageData = Object.fromEntries(tipNames.map((e, i) => [e, { date: ages[i] }]))
+  const forwardData = Object.fromEntries(tipNames.map((e, i) => [e, { date: maxAge - ages[i] }]))
+
+  // Mirrors globalRootParallel() without web workers: evaluate every rooting
+  // and keep the best one. Returns the root-to-tip distance of each tip in the
+  // rerooted tree (to compare root positions; node indices can tie because
+  // the same root branch is reached from either end) and the regression slope.
+  function bestRoot(method: "R2" | "RMS", tipData: any, allowNegativeRates: boolean, rateSign?: 1 | -1) {
+    let best: any = null;
+    for (let i = 0; i < readNewick(nwk).nodeList.length; i++) {
+      let tr = readNewick(nwk)
+      let n = tr.nodeList[i]
+      if (!n.isRoot()) tr.reroot(n)
+      let local: any = method === "R2"
+        ? localRootR2(tr, tipData, allowNegativeRates, rateSign)
+        : localRootRMS(tr, tipData, allowNegativeRates, rateSign)
+      local = { ...local, nodeIndx: i }
+      if (best === null
+        || (method === "R2" && local.value > best.value)
+        || (method === "RMS" && local.value < best.value)) {
+        best = local
+      }
+    }
+    let bestTree = readNewick(nwk)
+    rerootAndScale(bestTree, best)
+    let tips = bestTree.getTipLabels()
+    let rtt = bestTree.getRTTDist()
+    let reg = linearRegression({ x: tips.map(e => tipData[e].date), y: rtt, tip: tips, name: 'NA' })
+    let rttByTip = Object.fromEntries(tips.map((e, i) => [e, rtt[i]]))
+    return { ...best, slope: reg.slope, rtt: tipNames.map(e => rttByTip[e]) }
+  }
+
+  for (const method of ["R2", "RMS"] as const) {
+    test(`${method}: ages give the same root as forward dates, with a positive rate`, () => {
+      const fwd = bestRoot(method, forwardData, false)
+      const age = bestRoot(method, ageData, false, -1)
+
+      expect(Number.isFinite(fwd.value)).toBe(true)
+      expect(fwd.slope).toBeGreaterThan(0) // forward dates: positive slope = positive rate
+      expect(Number.isFinite(age.value)).toBe(true)
+      expect(age.value).toBeCloseTo(fwd.value, 6)
+      age.rtt.forEach((d: number, i: number) => expect(d).toBeCloseTo(fwd.rtt[i], 6)) // same root position
+      expect(age.slope).toBeLessThan(0) // ages: negative raw slope = positive rate
+      expect(age.slope).toBeCloseTo(-fwd.slope, 6)
+    });
+  }
 })
 
 describe('spliceIntoChunks()', () => {

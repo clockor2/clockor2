@@ -1,7 +1,7 @@
 import { Checkbox, Label, Spinner, Dropdown } from "flowbite-react";
 import { useState, useRef } from "react";
 import { useAppSelector, useAppDispatch } from '../../app/hooks';
-import { setCurrentData, selectData, selectBestFittingRootData, setMode } from '../regression/regressionSlice';
+import { setCurrentData, selectData, selectBestFittingRootData, setMode, selectXMode } from '../regression/regressionSlice';
 import { setBestFittingRootData } from "../regression/regressionSlice";
 import { selectSource, setBestFittingRoot, setCurrentTree, selectTipData, selectBestFittingRoot } from '../tree/treeSlice';
 import { globalRootParallel } from "../engine/bestFittingRoot";
@@ -24,6 +24,7 @@ export function BFRButton(props: BFRButtonProps) {
   const sourceData = useAppSelector(selectData);
   const bestFitData = useAppSelector(selectBestFittingRootData);
   const tipData = useAppSelector(selectTipData);
+  const xMode = useAppSelector(selectXMode);
   const dispatch = useAppDispatch();
 
   const bfrCalculated = useRef<{ R2: boolean, RMS: boolean }>({ R2: false, RMS: false });
@@ -99,7 +100,9 @@ export function BFRButton(props: BFRButtonProps) {
       setCalculating(true)
 
       var dates = sourceData.baseClock.x;
-      globalRootParallel(sourceNwk, dates, tipData, props.bfrMethod, props.allowNegativeRates).then(
+      // With tip ages (xMode "height") the clock rate is minus the regression slope
+      const rateSign = xMode === "height" ? -1 : 1;
+      globalRootParallel(sourceNwk, dates, tipData, props.bfrMethod, props.allowNegativeRates, rateSign).then(
         (nwk: string) => {
 
           let newBFRState = {

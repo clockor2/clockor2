@@ -5,7 +5,7 @@ import { readNewick, Tree } from "phylojs";
 // this runs on the webworker, created with webpack 5 syntax new
 // Worker('./worker.ts'). in jest tests, this module is not used, instead the
 // workerMessageHandler is directly addressed
-self.onmessage = ({ data: { nwk, nodeNums, tipData, bfrMode, allowNegativeRates } }) => { /* eslint-disable-line no-restricted-globals */
+self.onmessage = ({ data: { nwk, nodeNums, tipData, bfrMode, allowNegativeRates, rateSign } }) => { /* eslint-disable-line no-restricted-globals */
   var treePrime: Tree
   var localOptimum: localOptima
   var best: localOptima
@@ -21,7 +21,8 @@ self.onmessage = ({ data: { nwk, nodeNums, tipData, bfrMode, allowNegativeRates 
       ...localRootR2(
         treePrime,
         tipData,
-        allowNegativeRates
+        allowNegativeRates,
+        rateSign
       ),
       nodeIndx: nodeNums[0],
       method: "R2"
@@ -36,7 +37,8 @@ self.onmessage = ({ data: { nwk, nodeNums, tipData, bfrMode, allowNegativeRates 
         ...localRootR2(
           treePrime,
           tipData,
-          allowNegativeRates
+          allowNegativeRates,
+          rateSign
         ),
         nodeIndx: nodeNums[i],
         method: "R2"
@@ -54,7 +56,8 @@ self.onmessage = ({ data: { nwk, nodeNums, tipData, bfrMode, allowNegativeRates 
       ...localRootRMS(
         treePrime,
         tipData,
-        allowNegativeRates
+        allowNegativeRates,
+        rateSign
       ),
       nodeIndx: nodeNums[0],
       method: "RMS"
@@ -69,7 +72,8 @@ self.onmessage = ({ data: { nwk, nodeNums, tipData, bfrMode, allowNegativeRates 
         ...localRootRMS(
           treePrime,
           tipData,
-          allowNegativeRates
+          allowNegativeRates,
+          rateSign
         ),
         nodeIndx: nodeNums[i],
         method: "RMS"

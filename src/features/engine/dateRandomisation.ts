@@ -1,5 +1,5 @@
 import { readNewick } from "phylojs";
-import { globalRootParallel } from "./bestFittingRoot";
+import { globalRootParallel, RateSign } from "./bestFittingRoot";
 import { regression } from "./core";
 
 export type BFRMethod = "RMS" | "R2";
@@ -77,7 +77,8 @@ export async function runDateRandomisationReplicate(
   tipData: TipData,
   mode: DateRandomisationMode,
   bfrMethod: BFRMethod,
-  allowNegativeRates: boolean
+  allowNegativeRates: boolean,
+  rateSign: RateSign = 1
 ): Promise<number> {
   const sourceTree = readNewick(sourceNwk);
   const sourceTipNames = sourceTree.getTipLabels();
@@ -89,7 +90,8 @@ export async function runDateRandomisationReplicate(
     randomisedDates,
     randomisedTipData,
     bfrMethod,
-    allowNegativeRates
+    allowNegativeRates,
+    rateSign
   );
 
   const bfrTree = readNewick(bfrNwk);

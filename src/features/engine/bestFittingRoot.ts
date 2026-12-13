@@ -9,6 +9,13 @@ export interface localOptima {
   nodeIndx: number;
 }
 
+/**
+ * Sign relating the regression slope to the clock rate. Tip dates given as
+ * forward dates (decimal years) have rate = slope (1); tip dates given as ages
+ * before the most recent tip (regression xMode "height") have rate = -slope (-1).
+ */
+export type RateSign = 1 | -1;
+
 const bfrWorkerPool: Worker[] = [];
 const availableBFRWorkers: Worker[] = [];
 const pendingBFRWorkerLeases: Array<{
@@ -57,9 +64,10 @@ function releaseBFRWorker(worker: Worker) {
  * @param {string} nwk - The Newick string representing the phylogenetic tree.
  * @param {number[]} dates - An array of dates associated with each tip of the tree.
  * @param {number[]} nodes - An array of node indices to be processed by the worker.
+ * @param {RateSign} rateSign - 1 if the clock rate is the slope, -1 if it is minus the slope (tip ages).
  * @returns {Promise} - A Promise that resolves with the worker's response data.
  */
-async function runBFRWorkerChunk(nwk: string, dates: number[], nodes: number[], tipData: any, bfrMode: "R2" | "RMS", allowNegativeRates: boolean) {
+async function runBFRWorkerChunk(nwk: string, dates: number[], nodes: number[], tipData: any, bfrMode: "R2" | "RMS", allowNegativeRates: boolean, rateSign: RateSign) {
   const worker = await acquireBFRWorker();
 
   return new Promise(function (resolve, reject) {
@@ -89,7 +97,8 @@ async function runBFRWorkerChunk(nwk: string, dates: number[], nodes: number[], 
       nodeNums: nodes,
       tipData: tipData,
       bfrMode: bfrMode,
-      allowNegativeRates: allowNegativeRates
+      allowNegativeRates: allowNegativeRates,
+      rateSign: rateSign
     });
   });
 }
@@ -99,9 +108,10 @@ async function runBFRWorkerChunk(nwk: string, dates: number[], nodes: number[], 
  *
  * @param {string} nwk - The Newick string representing the phylogenetic tree.
  * @param {number[]} dates - An array of dates associated with each tip of the tree.
+ * @param {RateSign} rateSign - 1 if the clock rate is the slope, -1 if it is minus the slope (tip ages).
  * @returns {Promise<string>} - A Promise that resolves with the Newick string of the best rooted tree.
  */
-export async function globalRootParallel(nwk: string, dates: number[], tipData: any, bfrMode: "R2" | "RMS", allowNegativeRates = true) {
+export async function globalRootParallel(nwk: string, dates: number[], tipData: any, bfrMode: "R2" | "RMS", allowNegativeRates = true, rateSign: RateSign = 1) {
 
   var t0 = new Date().getTime();
 
@@ -120,13 +130,13 @@ export async function globalRootParallel(nwk: string, dates: number[], tipData: 
       [nodeNums];
 
   var promises = nodeNumsChunked.map((e: number[]) =>
-    runBFRWorkerChunk(nwk, dates, e, tipData, bfrMode, allowNegativeRates)
+    runBFRWorkerChunk(nwk, dates, e, tipData, bfrMode, allowNegativeRates, rateSign)
   );
 
   var prime = (await Promise.all(promises));
 
   if (bfrMode == "R2") {
-    const localOptimum = localRootR2(tree, tipData, allowNegativeRates);
+    const localOptimum = localRootR2(tree, tipData, allowNegativeRates, rateSign);
     prime.unshift({
       ...localOptimum,
       nodeIndx: 0,
@@ -138,7 +148,7 @@ export async function globalRootParallel(nwk: string, dates: number[], tipData: 
     var best: any = prime[bestIndx];
 
   } else if (bfrMode == "RMS") {
-    const localOptimum = localRootRMS(tree, tipData, allowNegativeRates);
+    const localOptimum = localRootRMS(tree, tipData, allowNegativeRates, rateSign);
     prime.unshift({
       ...localOptimum,
       nodeIndx: 0,
@@ -202,9 +212,11 @@ export function rerootAndScale(bestTree: Tree, best: any): void {
  *
  * @param {any} tree - A phylotree instance representing the phylogenetic tree.
  * @param {any} tipData - Object associating dates and tip names.
+ * @param {boolean} allowNegativeRates - If false, reject root positions with a negative clock rate.
+ * @param {RateSign} rateSign - 1 if the clock rate is the slope, -1 if it is minus the slope (tip ages).
  * @returns {object} - An object containing the best alpha value and the corresponding R2 value.
  */
-export function localRootR2(tree: Tree, tipData: any, allowNegativeRates = true) {
+export function localRootR2(tree: Tree, tipData: any, allowNegativeRates = true, rateSign: RateSign = 1) {
   var tipNames: string[] = tree.getTipLabels();
   var tipHeights: number[] = tree.getRTTDist();
 
@@ -238,7 +250,7 @@ export function localRootR2(tree: Tree, tipData: any, allowNegativeRates = true)
       (1 - indicator[i]) * (e - bl[1] + ((1 - x) * len))
     );
     let reg = linearRegression({ x: dates, y: tipHeightsNew, tip: tipNames, name: 'NA' });
-    if (!allowNegativeRates && reg.slope < 0) {
+    if (!allowNegativeRates && rateSign * reg.slope < 0) {
       return Infinity;
     }
     return -1 * reg.r2;
@@ -291,9 +303,11 @@ export function sumProduct(arr1: number[], arr2?: number[]): number {
  *
  * @param {any} tree - A phylotree instance representing the phylogenetic tree.
  * @param {any} tipData - Object associating dates and tip names.
+ * @param {boolean} allowNegativeRates - If false, reject root positions with a negative clock rate.
+ * @param {RateSign} rateSign - 1 if the clock rate is the slope, -1 if it is minus the slope (tip ages).
  * @returns {object} - An object containing the best alpha value and the corresponding R2 value.
  */
-export function localRootRMS(tree: Tree, tipData: any, allowNegativeRates = true) {
+export function localRootRMS(tree: Tree, tipData: any, allowNegativeRates = true, rateSign: RateSign = 1) {
   // TODO: There is a lot of "1-x" stuff below. Refactor later to just work in terms of x / alpha
   var tipNames: string[] = tree.getTipLabels();
   var tipHeights: number[] = tree.getRTTDist();
@@ -333,7 +347,7 @@ export function localRootRMS(tree: Tree, tipData: any, allowNegativeRates = true
 
   let reg = linearRegression({ x: t, y: yPrime, tip: tipNames, name: 'NA' })
   let rms = reg.rms;
-  if (!allowNegativeRates && reg.slope < 0) {
+  if (!allowNegativeRates && rateSign * reg.slope < 0) {
     rms = Infinity;
   }
 
